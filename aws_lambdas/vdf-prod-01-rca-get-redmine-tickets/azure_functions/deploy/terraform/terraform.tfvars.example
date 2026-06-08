@@ -1,0 +1,12 @@
+# Example values - copy to terraform.tfvars and edit
+location = "westeurope"
+resource_group_name = "rg-vdf-rca"
+function_app_name = "vdf-rca-get-redmine-tickets-func"
+storage_account_name = "vdfrcagetrdmnsa"
+create_servicebus = true
+servicebus_namespace_name = "vdf-rca-sb"
+queues = [
+  
+]
+create_key_vault = true
+key_vault_name = "vdf-rca-kv"
