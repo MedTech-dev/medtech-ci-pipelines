@@ -1,0 +1,78 @@
+name: Deploy Azure Function App (Infra + App)
+
+on:
+  push:
+    branches: [ 'migrate/azure-functions', 'main' ]
+  workflow_dispatch:
+
+jobs:
+  infra-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v1
+        with:
+          enable-oidc: true
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+
+      - name: Install Azure CLI bicep
+        run: |
+          az bicep install --yes || true
+
+      - name: Deploy Bicep (resource group)
+        env:
+          RG: ${{ secrets.AZURE_RESOURCE_GROUP }}
+        run: |
+          az group create -n $RG -l westeurope
+          az deployment group create -g $RG --template-file azure_functions/deploy/main.bicep \
+            --parameters functionAppName='vdf-rca-get-redmine-tickets-func' \
+                         storageAccountName='vdfrcagetrdmnsa' \
+                         createServiceBus=true \
+                         serviceBusName='vdf-rca-sb' \
+                         createKeyVault=true \
+                         keyVaultName='vdf-rca-kv'
+
+  deploy-function:
+    needs: infra-deploy
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v1
+        with:
+          enable-oidc: true
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r azure_functions/requirements.txt
+
+      - name: Build package
+        run: |
+          cd aws_lambdas/vdf-prod-01-rca-get-redmine-tickets
+          zip -r ../function_app_package.zip . -x "**/.git/**" "**/__pycache__/**"
+
+      - name: Deploy to Azure Functions
+        uses: azure/functions-action@v1
+        with:
+          app-name: 'vdf-rca-get-redmine-tickets-func'
+          package: 'aws_lambdas/vdf-prod-01-rca-get-redmine-tickets/../function_app_package.zip'
