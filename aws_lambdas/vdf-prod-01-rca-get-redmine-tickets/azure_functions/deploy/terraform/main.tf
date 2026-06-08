@@ -34,6 +34,21 @@ resource "azurerm_app_service_plan" "plan" {
   reserved = true
 }
 
+locals {
+  base_app_settings = {
+    FUNCTIONS_WORKER_RUNTIME = "python"
+    AzureWebJobsStorage = azurerm_storage_account.storage.primary_connection_string
+    WEBSITE_RUN_FROM_PACKAGE = "1"
+    APPINSIGHTS_INSTRUMENTATIONKEY = azurerm_application_insights.ai.instrumentation_key
+  }
+
+  keyvault_secret_appsetting = var.create_key_vault && length(var.redmine_api_key) > 0 ? {
+    "REDMINE_API_KEY" = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.redmine[0].secret_uri_with_version})"
+  } : {}
+
+  function_app_app_settings = merge(local.base_app_settings, local.keyvault_secret_appsetting)
+}
+
 resource "azurerm_linux_function_app" "function" {
   name                       = var.function_app_name
   resource_group_name        = azurerm_resource_group.rg.name
@@ -50,12 +65,7 @@ resource "azurerm_linux_function_app" "function" {
     linux_fx_version = "Python|3.9"
   }
 
-  app_settings = {
-    FUNCTIONS_WORKER_RUNTIME             = "python"
-    AzureWebJobsStorage                  = azurerm_storage_account.storage.primary_connection_string
-    WEBSITE_RUN_FROM_PACKAGE             = "1"
-    APPINSIGHTS_INSTRUMENTATIONKEY       = azurerm_application_insights.ai.instrumentation_key
-  }
+  app_settings = local.function_app_app_settings
 
   tags = var.tags
   depends_on = [azurerm_application_insights.ai]
@@ -98,6 +108,15 @@ resource "azurerm_key_vault" "kv" {
   sku_name            = "standard"
   purge_protection_enabled = false
   soft_delete_enabled = true
+}
+
+# Create Key Vault secret from tfvars if provided
+resource "azurerm_key_vault_secret" "redmine" {
+  count = var.create_key_vault && length(var.redmine_api_key) > 0 ? 1 : 0
+  name         = var.key_vault_secret_name
+  value        = var.redmine_api_key
+  key_vault_id = azurerm_key_vault.kv[0].id
+  depends_on = [azurerm_key_vault.kv]
 }
 
 # Grant the Function App identity access to Key Vault secrets

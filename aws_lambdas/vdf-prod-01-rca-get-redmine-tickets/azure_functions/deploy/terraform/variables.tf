@@ -55,3 +55,15 @@ variable "tags" {
     Project     = "RCAs"
   }
 }
+
+# Sensitive secret value for REDMINE API key. Provide in terraform.tfvars (terraform.tfvars should NOT be committed).
+variable "redmine_api_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "key_vault_secret_name" {
+  type    = string
+  default = "REDMINE_API_KEY"
+}
